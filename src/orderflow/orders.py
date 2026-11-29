@@ -17,23 +17,18 @@ def calculate_total(items, coupon="", loyalty=False, express=False, region="loca
         subtotal = int(subtotal * 0.95)
     if loyalty:
         subtotal = int(subtotal * 0.98)
-    if express:
-        if region == "remote":
-            subtotal += 900
-        elif region == "local":
-            subtotal += 450
-        else:
-            subtotal += 650
-    else:
-        if region == "remote":
-            subtotal += 400
-        elif region == "local":
-            subtotal += 150
-        else:
-            subtotal += 250
+    subtotal += delivery_fee(express, region)
     if subtotal > 15000 and not express:
         subtotal -= 150
     return max(subtotal, 0)
+
+
+def delivery_fee(express, region):
+    if region == "remote":
+        return 900 if express else 400
+    if region == "local":
+        return 450 if express else 150
+    return 650 if express else 250
 
 
 def create_order(items, email, coupon="", loyalty=False):

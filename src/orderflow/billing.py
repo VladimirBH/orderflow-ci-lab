@@ -1,5 +1,8 @@
 """Invoice adjustments, refunds, and external payment callbacks."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import json
+
+from .accounts import verify_webhook
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Iterable
 
@@ -28,12 +31,17 @@ def distribute_refund(total: int, paid_lines: list[dict]) -> dict[str, int]:
             for line in paid_lines}
 
 def accept_payment_callback(payment: Payment, configured_currency: str,
-                            known_order_ids: set[int]) -> bool:
-    if payment.order_id not in known_order_ids:
-        return False
-    if payment.status != 'captured':
-        return False
-    return payment.amount > 0 and payment.currency.upper() == configured_currency.upper()
+                            known_order_ids: set[int], *,
+                            signature: str, secret: str) -> bool:
+    payload = json.dumps(asdict(payment), sort_keys=True, separators=(',', ':')).encode()
+    return (
+        bool(secret)
+        and verify_webhook(payload, signature, secret)
+        and payment.order_id in known_order_ids
+        and payment.status == 'captured'
+        and payment.amount > 0
+        and payment.currency.upper() == configured_currency.upper()
+    )
 
 def payment_summary(payments: list[Payment]) -> dict[str, int]:
     totals = {}

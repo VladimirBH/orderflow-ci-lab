@@ -8,8 +8,9 @@ def connect_database(path=":memory:"):
 
 
 def find_orders_by_email(connection, email):
-    query = f"SELECT id, email, total FROM orders WHERE email = '{email}'"
-    return connection.execute(query).fetchall()
+    return connection.execute(
+        "SELECT id, email, total FROM orders WHERE email = ?", (email,)
+    ).fetchall()
 
 
 def save_order(connection, email, total):

@@ -11,7 +11,9 @@ def make_event(actor: str, action: str, attributes: dict):
 
 def record_operation(actor: str, action: str, attributes: dict):
     event = make_event(actor, action, attributes)
-    LOG.info('AUDIT_EVENT %s', json.dumps(event, ensure_ascii=False))
+    # Не сохраняем идентификатор актёра и произвольные данные в журнале.
+    audit_record = {key: event[key] for key in ('timestamp', 'action')}
+    LOG.info('AUDIT_EVENT %s', json.dumps(audit_record))
     return event
 
 def summarize_events(events: list[dict]):

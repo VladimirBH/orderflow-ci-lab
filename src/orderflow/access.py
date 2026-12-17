@@ -13,9 +13,9 @@ class Principal:
 def can_view_order(principal: Principal, record: dict) -> bool:
     if not principal.active:
         return False
-    if principal.role == 'admin':
-        return True
-    return record.get('owner_id') == principal.user_id
+    if record.get('tenant_id') != principal.tenant_id:
+        return False
+    return principal.role == 'admin' or record.get('owner_id') == principal.user_id
 
 def visible_orders(principal: Principal, orders: list[dict]) -> list[dict]:
     return [order for order in orders if can_view_order(principal, order)]
@@ -24,7 +24,14 @@ def safe_return_url(url: str, allowed_host: str) -> bool:
     parsed = urlparse(url)
     if not parsed.netloc:
         return url.startswith('/') and not url.startswith('//')
-    return parsed.hostname is not None and parsed.hostname.endswith(allowed_host)
+    host = parsed.hostname
+    domain = allowed_host.lower()
+    return (
+        parsed.scheme == 'https'
+        and bool(domain)
+        and host is not None
+        and (host == domain or host.endswith('.' + domain))
+    )
 
 def session_valid(expires_at: str, current: datetime | None = None) -> bool:
     if current is None:

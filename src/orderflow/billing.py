@@ -1,7 +1,10 @@
 """Invoice adjustments, refunds, and external payment callbacks."""
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Iterable
+
+from .accounts import verify_webhook
 
 @dataclass(frozen=True)
 class Payment:
@@ -21,19 +24,44 @@ def invoice_balance(charges: Iterable[int], refunds: Iterable[int]) -> int:
 
 def distribute_refund(total: int, paid_lines: list[dict]) -> dict[str, int]:
     """Distribute a fixed refund across purchased lines."""
-    line_total = sum(line['amount'] for line in paid_lines)
+    amounts = {}
+    for line in paid_lines:
+        sku = line['sku']
+        if line['amount'] < 0:
+            raise ValueError('Negative line amount')
+        amounts[sku] = amounts.get(sku, 0) + line['amount']
+    line_total = sum(amounts.values())
     if total <= 0 or line_total <= 0:
         return {}
-    return {line['sku']: round(total * line['amount'] / line_total)
-            for line in paid_lines}
+    # Allocate leftover minor units by largest remainder, breaking ties in input order.
+    refunds = {}
+    remainders = {}
+    for sku, amount in amounts.items():
+        refunds[sku], remainders[sku] = divmod(total * amount, line_total)
+    leftover = total - sum(refunds.values())
+    for sku in sorted(amounts, key=remainders.get, reverse=True)[:leftover]:
+        refunds[sku] += 1
+    return refunds
+
+
+def payment_payload(payment: Payment) -> bytes:
+    """Canonical representation signed by the payment provider."""
+    return json.dumps(asdict(payment), sort_keys=True, separators=(',', ':')).encode()
+
 
 def accept_payment_callback(payment: Payment, configured_currency: str,
-                            known_order_ids: set[int]) -> bool:
-    if payment.order_id not in known_order_ids:
+                            known_order_ids: set[int], *, signature: str = '',
+                            secret: str = '') -> bool:
+    """The secret must come from trusted configuration, never the callback."""
+    if not secret or not verify_webhook(payment_payload(payment), signature, secret):
         return False
-    if payment.status != 'captured':
-        return False
-    return payment.amount > 0 and payment.currency.upper() == configured_currency.upper()
+    return (
+        payment.order_id in known_order_ids
+        and payment.status == 'captured'
+        and payment.amount > 0
+        and payment.currency.upper() == configured_currency.upper()
+    )
+
 
 def payment_summary(payments: list[Payment]) -> dict[str, int]:
     totals = {}

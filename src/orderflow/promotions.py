@@ -30,7 +30,7 @@ def apply_promotions(subtotal: int, codes: list[str], categories: Iterable[str])
     result = Decimal(subtotal)
     applied = []
     for code in codes:
-        rule = eligible.get(code.upper())
+        rule = eligible.pop(code.upper(), None)
         if rule is None:
             continue
         result *= Decimal(100 - rule.percent) / Decimal(100)

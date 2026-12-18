@@ -1,6 +1,12 @@
 from .models import PRODUCTS
 
 
+def delivery_fee(region, express):
+    if express:
+        return {"local": 450, "remote": 900}.get(region, 650)
+    return {"local": 150, "remote": 400}.get(region, 250)
+
+
 def calculate_total(items, coupon="", loyalty=False, express=False, region="local"):
     subtotal = 0
     for item in items:
@@ -17,20 +23,7 @@ def calculate_total(items, coupon="", loyalty=False, express=False, region="loca
         subtotal = int(subtotal * 0.95)
     if loyalty:
         subtotal = int(subtotal * 0.98)
-    if express:
-        if region == "remote":
-            subtotal += 900
-        elif region == "local":
-            subtotal += 450
-        else:
-            subtotal += 650
-    else:
-        if region == "remote":
-            subtotal += 400
-        elif region == "local":
-            subtotal += 150
-        else:
-            subtotal += 250
+    subtotal += delivery_fee(region, express)
     if subtotal > 15000 and not express:
         subtotal -= 150
     return max(subtotal, 0)

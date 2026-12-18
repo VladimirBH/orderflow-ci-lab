@@ -18,14 +18,25 @@ def sum_by_merchant(records: list[dict]) -> dict[int, int]:
 
 def reconcile(expected: list[dict], actual: list[dict]) -> list[dict]:
     """Find transactions with mismatched amounts."""
-    actual_by_ref = {row['reference']: row for row in actual}
-    differences = []
+    by_ref = defaultdict(list)
+    for row in actual:
+        by_ref[row['reference']].append(row['amount'])
+    # Consume exact matches first so repeated references cannot hide missing payments.
+    unmatched = []
     for item in expected:
-        match = actual_by_ref.get(item['reference'])
-        if match is None or match['amount'] != item['amount']:
-            differences.append({'reference': item['reference'],
-                                'expected': item['amount'],
-                                'actual': match['amount'] if match else None})
+        amounts = by_ref[item['reference']]
+        if item['amount'] in amounts:
+            amounts.remove(item['amount'])
+        else:
+            unmatched.append(item)
+    differences = []
+    for item in unmatched:
+        amounts = by_ref[item['reference']]
+        differences.append({'reference': item['reference'], 'expected': item['amount'],
+                            'actual': amounts.pop(0) if amounts else None})
+    for reference, amounts in by_ref.items():
+        differences.extend({'reference': reference, 'expected': None, 'actual': amount}
+                           for amount in amounts)
     return differences
 
 def settlement_reference(merchant_id: int, day: str) -> str:

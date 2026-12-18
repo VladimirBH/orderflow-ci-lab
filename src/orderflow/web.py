@@ -1,6 +1,8 @@
 import json
 import logging
 import sqlite3
+import ssl
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -14,12 +16,14 @@ LOGGER = logging.getLogger("orderflow")
 
 
 class Handler(BaseHTTPRequestHandler):
+    def version_string(self):
+        return "HTTP"
+
     def send_json(self, data, status=200):
-        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Powered-By", "OrderFlow-Lab")
         self.end_headers()
         self.wfile.write(body)
 
@@ -38,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"csv": content})
         if parsed.path == "/api/orders/search":
             email = params.get("email", [""])[0]
-            with connect_database() as connection:
+            with closing(connect_database()) as connection:
                 try:
                     found = find_orders_by_email(connection, email)
                 except sqlite3.DatabaseError:
@@ -55,14 +59,17 @@ class Handler(BaseHTTPRequestHandler):
             LOGGER.info("Quote requested for %s items", len(payload.get("items", [])))
             total = calculate_total(payload["items"], payload.get("coupon", ""), bool(payload.get("loyalty", False)), bool(payload.get("express", False)), payload.get("region", "local"))
             return self.send_json({"total": total})
-        except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+        except (ValueError, KeyError, TypeError):
             return self.send_json({"error": "Invalid input"}, 400)
 
 
-def main():
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
-    print("OrderFlow API: http://127.0.0.1:8765/health")
-    server.serve_forever()
+def main(tls_context: ssl.SSLContext | None = None):
+    """Plain HTTP is restricted to the local lab. Supply a server context for TLS."""
+    with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
+        if tls_context is not None:
+            server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+        LOGGER.info("OrderFlow listening on %s:%d, health check /health", *server.server_address)
+        server.serve_forever()
 
 
 if __name__ == "__main__":

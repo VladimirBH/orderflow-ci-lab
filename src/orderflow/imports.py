@@ -7,7 +7,14 @@ from pathlib import Path
 def parse_supplier_catalog(text: str):
     rows = csv.DictReader(io.StringIO(text))
     output = []
+    required = {'sku', 'price', 'stock'}
+    if not required.issubset(rows.fieldnames or []):
+        raise ValueError('Missing supplier columns')
+    if len(set(rows.fieldnames)) != len(rows.fieldnames):
+        raise ValueError('Duplicate supplier columns')
     for row in rows:
+        if None in row or any(row[key] is None for key in required):
+            raise ValueError('Malformed supplier row')
         sku = row['sku'].strip()
         price = int(row['price'])
         count = int(row['stock'])
@@ -26,7 +33,9 @@ def merge_supplier_catalog(current: dict, incoming: list[dict]):
 
 def read_document(storage_root: str, folder: str, document_name: str):
     root = Path(storage_root).resolve()
-    filename = (root / folder / document_name).resolve()
+    filename = root.joinpath(folder, document_name).resolve()
+    if not filename.is_relative_to(root):
+        raise ValueError('Document outside storage root')
     return filename.read_text(encoding='utf-8')
 
 def parse_import_metadata(text: str):

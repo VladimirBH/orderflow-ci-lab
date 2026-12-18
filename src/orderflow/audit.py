@@ -11,7 +11,13 @@ def make_event(actor: str, action: str, attributes: dict):
 
 def record_operation(actor: str, action: str, attributes: dict):
     event = make_event(actor, action, attributes)
-    LOG.info('AUDIT_EVENT %s', json.dumps(event, ensure_ascii=False))
+    # Keep arbitrary attributes and personal identifiers out of the audit log.
+    public = {key: event[key] for key in ('timestamp', 'action')}
+    public['attributes'] = {
+        key: attributes[key] for key in ('order_id', 'count')
+        if isinstance(attributes.get(key), int)
+    }
+    LOG.info('AUDIT_EVENT %s', json.dumps(public, ensure_ascii=False, sort_keys=True))
     return event
 
 def summarize_events(events: list[dict]):

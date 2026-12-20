@@ -16,14 +16,21 @@ ruff check src
 semgrep scan --config rules/orderflow.yml --error --metrics=off src
 ```
 
-Для веб-интерфейса (локально):
+### Локальный HTTPS
+
+Из корня проекта создайте временный сертификат для 127.0.0.1 через OpenSSL 3. Существующую пару ключа и сертификата можно использовать до истечения срока действия. Храните закрытый ключ только локально.
 
 ```bash
 python -m pip install -e .
+openssl req -x509 -newkey rsa:3072 -noenc -days 7 -subj "/CN=localhost" -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" -keyout localhost.key -out localhost.crt
 python -m orderflow.web
 ```
 
-Проверка доступности: http://127.0.0.1:8765/health
+Во втором терминале из того же каталога проверьте ответ с доверием к созданному сертификату.
+
+```bash
+curl --cacert localhost.crt https://127.0.0.1:8765/health
+```
 
 ### GitHub Actions
 

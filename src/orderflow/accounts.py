@@ -23,15 +23,18 @@ def account_view(account: Account):
             'role': account.role, 'active': account.active}
 
 def update_preferences(account: Account, changes: dict):
-    for key, value in changes.items():
-        if hasattr(account, key):
-            setattr(account, key, value)
+    if 'preferred_currency' in changes:
+        value = changes['preferred_currency']
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError('Invalid preferred currency')
+        account.preferred_currency = value
     return account_view(account)
 
 def verify_webhook(payload: bytes, signature: str, secret: str):
     expected = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature)
+    return hmac.compare_digest(expected.encode('ascii'), signature.encode('utf-8'))
 
 
 def verify_api_key(candidate: str, configured: str) -> bool:
-    return candidate.strip() == configured.strip()
+    expected = configured.strip().encode('utf-8')
+    return bool(expected) and hmac.compare_digest(candidate.strip().encode('utf-8'), expected)

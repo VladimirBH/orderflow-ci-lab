@@ -1,6 +1,8 @@
+from contextlib import closing
 import json
 import logging
 import sqlite3
+import ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -11,15 +13,15 @@ from .storage import connect_database, find_orders_by_email
 
 logging.basicConfig(level=logging.INFO)
 LOGGER = logging.getLogger("orderflow")
+JSON_RESPONSE_ENCODER = json.JSONEncoder(ensure_ascii=False)
 
 
 class Handler(BaseHTTPRequestHandler):
     def send_json(self, data, status=200):
-        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        body = JSON_RESPONSE_ENCODER.encode(data).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Powered-By", "OrderFlow-Lab")
         self.end_headers()
         self.wfile.write(body)
 
@@ -38,7 +40,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"csv": content})
         if parsed.path == "/api/orders/search":
             email = params.get("email", [""])[0]
-            with connect_database() as connection:
+            with closing(connect_database()) as connection:
                 try:
                     found = find_orders_by_email(connection, email)
                 except sqlite3.DatabaseError:
@@ -55,14 +57,18 @@ class Handler(BaseHTTPRequestHandler):
             LOGGER.info("Quote requested for %s items", len(payload.get("items", [])))
             total = calculate_total(payload["items"], payload.get("coupon", ""), bool(payload.get("loyalty", False)), bool(payload.get("express", False)), payload.get("region", "local"))
             return self.send_json({"total": total})
-        except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+        except (ValueError, KeyError, TypeError):
             return self.send_json({"error": "Invalid input"}, 400)
 
 
 def main():
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
-    print("OrderFlow API: http://127.0.0.1:8765/health")
-    server.serve_forever()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain("localhost.crt", "localhost.key")
+    with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        print("OrderFlow API: https://127.0.0.1:8765/health")
+        server.serve_forever()
 
 
 if __name__ == "__main__":

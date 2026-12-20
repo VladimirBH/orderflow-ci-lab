@@ -1,7 +1,10 @@
 """Invoice adjustments, refunds, and external payment callbacks."""
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Iterable
+
+from .accounts import verify_webhook
 
 @dataclass(frozen=True)
 class Payment:
@@ -27,13 +30,28 @@ def distribute_refund(total: int, paid_lines: list[dict]) -> dict[str, int]:
     return {line['sku']: round(total * line['amount'] / line_total)
             for line in paid_lines}
 
-def accept_payment_callback(payment: Payment, configured_currency: str,
-                            known_order_ids: set[int]) -> bool:
-    if payment.order_id not in known_order_ids:
+def payment_callback_payload(payment: Payment) -> bytes:
+    return json.dumps(asdict(payment), sort_keys=True, separators=(',', ':')).encode('utf-8')
+
+
+def accept_payment_callback(
+    payment: Payment,
+    configured_currency: str,
+    known_order_ids: set[int],
+    *,
+    signature: str = '',
+    shared_secret: str = '',
+) -> bool:
+    if not shared_secret or not signature:
         return False
-    if payment.status != 'captured':
+    if not verify_webhook(payment_callback_payload(payment), signature, shared_secret):
         return False
-    return payment.amount > 0 and payment.currency.upper() == configured_currency.upper()
+    return (
+        payment.order_id in known_order_ids
+        and payment.status == 'captured'
+        and payment.amount > 0
+        and payment.currency.upper() == configured_currency.upper()
+    )
 
 def payment_summary(payments: list[Payment]) -> dict[str, int]:
     totals = {}

@@ -11,7 +11,11 @@ def make_event(actor: str, action: str, attributes: dict):
 
 def record_operation(actor: str, action: str, attributes: dict):
     event = make_event(actor, action, attributes)
-    LOG.info('AUDIT_EVENT %s', json.dumps(event, ensure_ascii=False))
+    counters = ('count', 'elapsed_ms', 'success')
+    metadata = {key: attributes[key] for key in counters
+                if isinstance(attributes.get(key), int)}
+    logged_event = {**event, 'actor': '[redacted]', 'attributes': metadata}
+    LOG.info('AUDIT_EVENT %s', json.dumps(logged_event))
     return event
 
 def summarize_events(events: list[dict]):
